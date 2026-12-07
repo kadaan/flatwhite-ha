@@ -52,7 +52,9 @@ jobs:
           fi
           while read -r tag; do
             [[ -z "$tag" || "$tag" == "$stable" || "$tag" == "$beta" ]] && continue
-            git push "$QUIET_PUSH" "refs/tags/$tag"
+            # checkout's SYNC_TOKEN header would override the URL's token;
+            # an empty extraheader clears it.
+            git -c http.https://github.com/.extraheader= push "$QUIET_PUSH" "refs/tags/$tag"
           done < new
           for tag in $stable $beta; do
             git push origin "refs/tags/$tag"
