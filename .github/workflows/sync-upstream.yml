@@ -12,16 +12,13 @@ concurrency:
   group: sync-upstream
   cancel-in-progress: false
 
-env:
-  UPSTREAM: https://github.com/flatwhiteflow/flatwhite-ha.git
-
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       # SYNC_TOKEN: fine-grained token for this fork only, Contents and
       # Workflows read/write. The default token can't push upstream's changes
-      # to .github/workflows.
+      # to .github/workflows, and its pushes don't start the Release workflow.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -31,30 +28,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git remote add upstream "$UPSTREAM"
+          git remote add upstream https://github.com/flatwhiteflow/flatwhite-ha.git
           git fetch upstream main --tags --force
           git merge --no-edit upstream/main
-          git push origin HEAD:main --tags
+          git push origin HEAD:main
 
-      - uses: oven-sh/setup-bun@v2
-
-      # HACS installs the release's flatwhite-home.js, which isn't in git, so
-      # each upstream release is rebuilt here from its tag.
-      - name: Release what upstream released
-        env:
-          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+      # Each tag pushed here starts upstream's Release workflow in this fork,
+      # which builds the release HACS installs. One tag per push: GitHub starts
+      # no workflows for a push of more than three tags.
+      - name: Push upstream's new version tags
         run: |
-          set -euo pipefail
-          upstream_repo=flatwhiteflow/flatwhite-ha
-          gh release list -R "$upstream_repo" --limit 20 --json tagName,isPrerelease,isDraft \
-            --jq '.[] | select(.isDraft | not) | "\(.tagName) \(.isPrerelease)"' | tac |
-          while read -r tag pre; do
-            gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && continue
-            git checkout --quiet "$tag"
-            bun install --frozen-lockfile
-            bun run build
-            file=$(jq -er '.filename' hacs.json)
-            flags=(--title "$tag" --notes "Built from upstream $upstream_repo@$tag.")
-            [[ "$pre" == true ]] && flags+=(--prerelease)
-            gh release create "$tag" "dist/$file" --verify-tag "${flags[@]}"
+          git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | sort > have
+          git ls-remote --tags --refs upstream 'v*' | sed 's|.*refs/tags/||' | sort -V > want
+          grep -vxFf have want | while read -r tag; do
+            git push origin "refs/tags/$tag"
           done
