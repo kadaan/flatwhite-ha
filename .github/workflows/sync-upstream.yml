@@ -33,29 +33,13 @@ jobs:
           git merge --no-edit upstream/main
           git push origin HEAD:main
 
-      # A tag pushed with SYNC_TOKEN starts upstream's Release workflow here,
-      # which builds the release HACS installs; one pushed with the default
-      # token starts nothing. Only the newest stable tag and a newer beta get
-      # built, so a backlog (the first run) doesn't build every old version.
+      # Each tag pushed here starts upstream's Release workflow in this fork,
+      # which builds the release HACS installs. One tag per push: GitHub starts
+      # no workflows for a push of more than three tags.
       - name: Push upstream's new version tags
-        env:
-          QUIET_PUSH: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
         run: |
           git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' | sort > have
           git ls-remote --tags --refs upstream 'v*' | sed 's|.*refs/tags/||' | sort -V | grep -vxFf have > new || true
-          stable=$(grep -v -- - new | tail -n 1 || true)
-          beta=$(grep -- - new | tail -n 1 || true)
-          if [[ -n "$beta" && -n "$stable" ]]; then
-            base=${beta%%-*}
-            newest=$(printf '%s\n%s\n' "$base" "$stable" | sort -V | tail -n 1)
-            if [[ "$base" == "$stable" || "$newest" != "$base" ]]; then beta=; fi
-          fi
           while read -r tag; do
-            [[ -z "$tag" || "$tag" == "$stable" || "$tag" == "$beta" ]] && continue
-            # checkout's SYNC_TOKEN header would override the URL's token;
-            # an empty extraheader clears it.
-            git -c http.https://github.com/.extraheader= push "$QUIET_PUSH" "refs/tags/$tag"
-          done < new
-          for tag in $stable $beta; do
             git push origin "refs/tags/$tag"
-          done
+          done < new
